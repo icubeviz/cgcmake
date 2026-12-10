@@ -113,6 +113,15 @@ if(VRAY_VERSION GREATER_EQUAL 51)
 	)
 endif()
 
+if(3DSMAX_VERSION VERSION_GREATER_EQUAL 2026)
+	# V-Ray SDK for 3ds Max 2026+ (vutils_intrinsics.h) requires __SSE__,
+	# which MSVC never defines on its own (x64 always has SSE/SSE2).
+	list(APPEND VRAY_FOR_3DSMAX_DEFINITIONS
+		-D__SSE__
+		-D__SSE2__
+	)
+endif()
+
 macro(bd_init_vray_for_3dsmax)
 	find_path(HAVE_PTRARRAY_HPP ptrarray.hpp PATHS ${VRAY_FOR_3DSMAX_INCPATH})
 	if(HAVE_PTRARRAY_HPP)
