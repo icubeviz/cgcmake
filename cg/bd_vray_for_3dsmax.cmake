@@ -1,6 +1,13 @@
 include(CheckIncludeFileCXX)
 include(bd_vray_checks)
 
+# Newer V-Ray 7 SDKs (V-Ray 7.5: SDK folder "75", and the SDKs for 3ds Max 2026+)
+# need: VS 2022, __SSE__ defined, zlib-ng and no valloc stub.
+set(VRAY_SDK_NEW OFF)
+if(VRAY_VERSION VERSION_GREATER_EQUAL 75 OR 3DSMAX_VERSION VERSION_GREATER_EQUAL 2026)
+	set(VRAY_SDK_NEW ON)
+endif()
+
 if(3DSMAX_VERSION VERSION_EQUAL 2009)
 	set(VRAY_VC "vc81r")
 endif()
@@ -28,8 +35,8 @@ endif()
 
 if(VRAY_VERSION VERSION_GREATER_EQUAL 60)
 	set(VRAY_VC "vc14")
-	if(3DSMAX_VERSION VERSION_GREATER_EQUAL 2026)
-		# V-Ray SDK for 3ds Max 2026/2027 rejects the VS 2019 compiler
+	if(VRAY_SDK_NEW)
+		# V-Ray 7.5 SDK / SDK for 3ds Max 2026+ is built with VS 2022
 		set(MSVC_COMPILER 2022)
 	else()
 		set(MSVC_COMPILER 2019)
@@ -90,8 +97,8 @@ set(VRAY_FOR_3DSMAX_LIBS
 	vrender${VRAY_LIB_VERSION}
 )
 
-if(3DSMAX_VERSION VERSION_GREATER_EQUAL 2026)
-	# V-Ray SDK for 3ds Max 2026+ ships zlib-ng instead of zlib
+if(VRAY_SDK_NEW)
+	# V-Ray 7.5 SDK / SDK for 3ds Max 2026+ ships zlib-ng instead of zlib
 	list(APPEND VRAY_FOR_3DSMAX_LIBS zlib_ng${VRAY_LIB_SUFFIX})
 else()
 	list(APPEND VRAY_FOR_3DSMAX_LIBS zlib${VRAY_LIB_SUFFIX})
@@ -119,8 +126,8 @@ if(VRAY_VERSION GREATER_EQUAL 51)
 	)
 endif()
 
-if(3DSMAX_VERSION VERSION_GREATER_EQUAL 2026)
-	# V-Ray SDK for 3ds Max 2026+ (vutils_intrinsics.h) requires __SSE__,
+if(VRAY_SDK_NEW)
+	# V-Ray 7.5 SDK / SDK for 3ds Max 2026+ (vutils_intrinsics.h) requires __SSE__,
 	# which MSVC never defines on its own (x64 always has SSE/SSE2).
 	list(APPEND VRAY_FOR_3DSMAX_DEFINITIONS
 		-D__SSE__
@@ -178,8 +185,12 @@ function(bd_vray_for_3dsmax_setup_target _target)
 	if(VALLOC_CPP)
 		set(VALLOC_FILES
 			${VALLOC_CPP}/newdeleteoverload.cpp
-			${VALLOC_CPP}/vallocstub.cpp
 		)
+		if(NOT VRAY_SDK_NEW)
+			# V-Ray 7.5 SDK / SDK for 3ds Max 2026+: vray.dll (vray.lib) already exports the valloc
+			# functions, so compiling the stub as well causes LNK2005 duplicate symbols.
+			list(APPEND VALLOC_FILES ${VALLOC_CPP}/vallocstub.cpp)
+		endif()
 
 		target_sources(${_target} PRIVATE ${VALLOC_FILES})
 
@@ -187,6 +198,16 @@ function(bd_vray_for_3dsmax_setup_target _target)
 	endif()
 
 	target_compile_definitions(${_target} PRIVATE ${VRAY_FOR_3DSMAX_DEFINITIONS})
+
+	if(VRAY_SDK_NEW)
+		# V-Ray 7.5 SDK headers use C++17 ("if constexpr", std::is_same_v...).
+		# 3ds Max 2024+ already builds as C++17; older Max versions default to C++14.
+		set_target_properties(${_target} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+		if(3DSMAX_VERSION VERSION_LESS 2024)
+			# Older 3ds Max SDK headers may still use std::unary_function etc., removed in C++17.
+			target_compile_definitions(${_target} PRIVATE _HAS_AUTO_PTR_ETC=1)
+		endif()
+	endif()
 	target_include_directories(${_target}
 		PRIVATE
 			${VRAY_FOR_3DSMAX_INCPATH}
